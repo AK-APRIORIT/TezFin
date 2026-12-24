@@ -1,13 +1,12 @@
 // eslint-disable-next-line no-use-before-define
 import React, { useEffect, useState } from 'react';
 import BigNumber from 'bignumber.js';
-import { decimals } from 'tezoslendingplatformjs';
 
 import { useDispatch, useSelector } from 'react-redux';
 
 import { marketAction } from '../../reduxContent/market/actions';
 
-import { confirmTransaction, undecimalify, verifyTransaction } from '../../util';
+import { confirmTransaction, verifyTransaction } from '../../util';
 import { borrowingMaxAction } from '../../util/maxAction';
 import { borrowTokenAction, repayBorrowTokenAction } from '../../util/modalActions';
 import { useBorrowErrorText, useRepayErrorText } from '../../util/modalHooks';
@@ -63,7 +62,7 @@ const BorrowModal = (props) => {
     const handleCloseError = () => setErrorModal(false);
 
     const borrowToken = async () => {
-        if (!tokenDetails.isListed || tokenDetails.borrowPaused) {
+        if (!tokenDetails.isListed || tokenDetails.borrowPaused || tokenDetails.valuationAvailable === false) {
             return;
         }
         // eslint-disable-next-line no-shadow
@@ -94,9 +93,6 @@ const BorrowModal = (props) => {
         setOpGroup(opGroup);
         setEvaluationError(error);
     };
-
-    useEffect(() => tokenText && handleOpenInitialize(), [tokenText]);
-    useEffect(() => setAmount(undecimalify(useMaxAmount, decimals[tokenDetails.title])), [useMaxAmount]);
 
     useEffect(() => {
         if (opGroup) {
@@ -212,7 +208,7 @@ const BorrowModal = (props) => {
                 close={handleCloseError}
                 token={tokenDetails.title}
                 tokenText={tokenText}
-                error={error}
+                error={evaluationError || confirmError || error}
                 errType={errType}
             />
             <DashboardModal

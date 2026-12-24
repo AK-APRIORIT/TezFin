@@ -27,18 +27,6 @@ import { useStyles } from './style';
 import LightTooltip from '../Tooltip/LightTooltip';
 import { isRecoveryMode } from '../Constants';
 
-const sanitizeInput = (input) => {
-    let val = input.replace(/[^0-9.]/g, '');
-    if (val === '.') {
-        val = '0.';
-    }
-    const num = new BigNumber(val);
-    if (num.isNaN()) {
-        return '';
-    }
-    return val;
-};
-
 const DashboardModal = (props) => {
     const classes = useStyles();
 
@@ -85,12 +73,24 @@ const DashboardModal = (props) => {
     const { address, underlyingBalances } = useSelector((state) => state.addWallet.account);
     const { totalCollateral } = useSelector((state) => state.supplyComposition.supplyComposition);
     const { borrowing, borrowLimit } = useSelector((state) => state.borrowComposition.borrowComposition);
-    const recoveryMode = isRecoveryMode();
+    const { markets } = useSelector((state) => state.market);
+    const recoveryMode = isRecoveryMode() || Object.values(markets).some((market) => market.currentPrice === null);
 
     const tezBalance = decimalify(underlyingBalances?.XTZ, decimals.XTZ);
-    const isDisabled = !(tokenValue > 0 && address) || disabled;
+    const precision = decimals[tokenDetails.title];
+    const invalidAmount = (tokenValue.split('.')[1] || '').length > precision;
+    const isDisabled = invalidAmount || !(tokenValue > 0 && address) || disabled;
+
+    // Keep the displayed amount and the operation in sync, including after a manual edit.
+    const changeAmount = (input) => {
+        const value = String(input ?? '').replace(/^\./, '0.');
+        const valid = /^\d+(\.\d*)?$/.test(value);
+        setTokenValue(valid ? value : '');
+        setAmount(valid && (value.split('.')[1] || '').length <= precision ? undecimalify(value, precision) : '');
+    };
 
     const handleTabChange = (event, newValue) => {
+        changeAmount('');
         setTabValue(newValue);
     };
 
@@ -112,8 +112,11 @@ const DashboardModal = (props) => {
 
     useEffect(() => {
         setLimit(borrowLimit);
-        setLimitUsed(new BigNumber(borrowing).dividedBy(new BigNumber(totalCollateral)).multipliedBy(100));
-    }, [borrowing, borrowLimit]);
+        // Compositions are null when any market price is unavailable.
+        setLimitUsed(borrowing === null || totalCollateral === null
+            ? ''
+            : new BigNumber(borrowing).dividedBy(new BigNumber(totalCollateral)).multipliedBy(100));
+    }, [borrowing, borrowLimit, totalCollateral]);
 
     return (
         <React.Fragment>
@@ -175,8 +178,7 @@ const DashboardModal = (props) => {
                                 onBlur={(e) => {
                                     e.target.placeholder = '0';
                                 }}
-                                onInput={(e) => setTokenValue(sanitizeInput(e.target.value))}
-                                onChange={(e) => setAmount(undecimalify(sanitizeInput(e.target.value), decimals[tokenDetails.title]))}
+                                onChange={(e) => changeAmount(e.target.value)}
                                 value={tokenValue}
                                 inputProps={{
                                     className: classes.inputText,
@@ -187,7 +189,7 @@ const DashboardModal = (props) => {
                             />
                             <Button
                                 className={classes.inputBtn}
-                                onClick={() => setTokenValue(useMaxAmount)}
+                                onClick={() => changeAmount(useMaxAmount)}
                                 disabled={!address && true}
                                 disableRipple
                             >
@@ -432,12 +434,10 @@ const DashboardModal = (props) => {
                     <Grid container>
                         <Grid item xs={12}>
                             <Box className={`${classes.progressBar} ${visibility || recoveryMode ? '' : classes.visibility}`}>
-                                {recoveryMode
-                                    ? <Typography>Unavailable</Typography>
-                                    : <CustomizedProgressBars
-                                        value={address && pendingLimitUsed ? Number(pendingLimitUsed) : Number(limitUsed)}
-                                        height="8px"
-                                    />}
+                                <CustomizedProgressBars
+                                    value={recoveryMode ? 0 : (address && pendingLimitUsed ? Number(pendingLimitUsed) : Number(limitUsed))}
+                                    height="8px"
+                                />
                             </Box>
                         </Grid>
                     </Grid>
@@ -497,7 +497,7 @@ const DashboardModal = (props) => {
                                             <Typography className={classes.warningText}>{errorText}</Typography>
                                         )}
                                         <Typography className={classes.warningText}>
-                                            {new BigNumber(tezBalance).lt(0.25)
+                                            {new BigNumber(tezBalance || 0).lt(0.25)
                                                 && 'Your XTZ balance is low. You may soon not be able to process any new operation if you don\'t add XTZ to your wallet.'}
                                         </Typography>
                                     </>
@@ -512,7 +512,9 @@ const DashboardModal = (props) => {
                                             {tabValue === 'one' && buttonOne}
                                             {tabValue === 'two' && buttonTwo}
                                         </Button>
-                                        <Typography className={classes.warningText}>{errorText}</Typography>
+                                        <Typography className={classes.warningText}>
+                                            {invalidAmount ? `Enter up to ${precision} decimal places.` : errorText}
+                                        </Typography>
                                     </>
                                 )}
                             </>

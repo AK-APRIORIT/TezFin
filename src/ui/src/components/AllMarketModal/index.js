@@ -2,12 +2,11 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import BigNumber from 'bignumber.js';
-import { decimals } from 'tezoslendingplatformjs';
 
 import { marketAction } from '../../reduxContent/market/actions';
 
 import { supplyTokenAction, borrowTokenAction } from '../../util/modalActions';
-import { confirmTransaction, undecimalify, verifyTransaction } from '../../util';
+import { confirmTransaction, verifyTransaction } from '../../util';
 import { marketsMaxAction } from '../../util/maxAction';
 import { useBorrowErrorText, useSupplyErrorText } from '../../util/modalHooks';
 
@@ -74,7 +73,7 @@ const AllMarketModal = (props) => {
     };
 
     const borrowToken = async () => {
-        if (!tokenDetails.isListed || tokenDetails.borrowPaused) {
+        if (!tokenDetails.isListed || tokenDetails.borrowPaused || tokenDetails.valuationAvailable === false) {
             return;
         }
         // eslint-disable-next-line no-shadow
@@ -84,7 +83,6 @@ const AllMarketModal = (props) => {
     };
 
     useEffect(() => tokenText && handleOpenInitialize(), [tokenText]);
-    useEffect(() => setAmount(undecimalify(useMaxAmount, decimals[tokenDetails.title])), [useMaxAmount]);
 
     useEffect(() => {
         if (opGroup) {
@@ -174,7 +172,7 @@ const AllMarketModal = (props) => {
             <InitializeModal open={openInitializeModal} close={handleCloseInitialize} />
             <PendingModal open={openPendingModal} close={handleClosePending} token={tokenDetails.title} tokenText={tokenText} response={response} />
             <SuccessModal open={openSuccessModal} close={handleCloseSuccess} token={tokenDetails.title} tokenText={tokenText} amount={amount} />
-            <ErrorModal open={openErrorModal} close={handleCloseError} token={tokenDetails.title} tokenText={tokenText} error={error} errType={errType} />
+            <ErrorModal open={openErrorModal} close={handleCloseError} token={tokenDetails.title} tokenText={tokenText} error={evaluationError || confirmError || error} errType={errType} />
             <DashboardModal
                 APYText={`${tokenDetails.title} Variable APY Rate`}
                 APYTextTwo="Borrow APY"
