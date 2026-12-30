@@ -16,6 +16,8 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { Button, Typography, tooltipClasses } from '@mui/material';
 
+import useSelectedMarket from '../../util/useSelectedMarket';
+
 import TableSkeleton from '../Skeleton';
 import Switch from '../Switch';
 import SupplyModal from '../SupplyModal';
@@ -29,7 +31,7 @@ import { decimalify, formatTokenData, nFormatter, roundValue, truncateNum } from
 
 import { useStyles } from './style';
 import LightTooltip from '../Tooltip/LightTooltip';
-import { isRecoveryMode } from '../Constants';
+import { isRecoveryMode, isDeploymentConfigured } from '../Constants';
 
 const SuppliedTokenTable = (props) => {
     const classes = useStyles();
@@ -39,7 +41,6 @@ const SuppliedTokenTable = (props) => {
     const { address } = useSelector((state: any) => state.addWallet.account);
     const { allMarkets } = useSelector((state: any) => state.market);
 
-    const [tokenDetails, setTokenDetails] = useState();
     const [openSupplyModal, setSupplyModal] = useState(false);
     const [collModal, setCollModal] = useState(false);
     const [disableCollModal, setDisableCollModal] = useState(false);
@@ -52,6 +53,8 @@ const SuppliedTokenTable = (props) => {
         setCollModal(false);
         setWithdrawTab(false);
     };
+
+    const [tokenDetails, setTokenDetails] = useSelectedMarket(tableData, closeModal);
 
     const handleClickMktModal = (item, event) => {
         setTokenDetails(item);
@@ -118,14 +121,16 @@ const SuppliedTokenTable = (props) => {
                 <TableBody>
                     {suppliedData.length === 0 && (
                         <>
-                            {loading ? (
+                            {loading && isDeploymentConfigured() ? (
                                 <TableSkeleton cell={4} />
                             ) : (
                                 <TableRow>
                                     <TableCell colSpan={4} className={classes.emptyStateText}>
-                                        {address
-                                            ? 'You are not supplying assets at this time.'
-                                            : 'You are not connected to a wallet at this time.'}
+                                        {!isDeploymentConfigured()
+                                            ? 'Supply data is not available until L2 contracts are configured.'
+                                            : address
+                                                ? 'You are not supplying assets at this time.'
+                                                : 'You are not connected to a wallet at this time.'}
                                     </TableCell>
                                 </TableRow>
                             )}
@@ -169,7 +174,7 @@ const SuppliedTokenTable = (props) => {
                                                     ).replace(/\.?0+$/, '')} ${data.title}`}
                                                 </Typography>
                                                 <Typography className={classes.tooltipSecondaryText}>
-                                                    {recoveryMode
+                                                    {recoveryMode || data.priceAvailable === false
                                                         ? 'Unavailable'
                                                         : <>{'$'}{data.balanceUnderlying > 0
                                                             ? nFormatter(
@@ -206,7 +211,7 @@ const SuppliedTokenTable = (props) => {
                                     </LightTooltip>
                                     <br />
                                     <span className={classes.faintFont}>
-                                        {recoveryMode
+                                        {recoveryMode || data.priceAvailable === false
                                             ? 'Unavailable'
                                             : <>{'$'}{data.balanceUnderlying > 0
                                                 ? nFormatter(

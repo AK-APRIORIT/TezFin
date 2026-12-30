@@ -121,7 +121,7 @@ const CollateralizeModal = (props) => {
             <InitializeModal open={openInitializeModal} close={handleCloseInitialize} />
             <PendingModal open={openPendingModal} close={handleClosePending} token={tokenDetails.title} tokenText={tokenText} response={response} />
             <SuccessModal open={openSuccessModal} close={handleCloseSuccess} token={tokenDetails.title} tokenText={tokenText} />
-            <ErrorModal open={openErrorModal} close={handleCloseError} token={tokenDetails.title} tokenText={tokenText} error={error} errType={errType} />
+            <ErrorModal opHash={response?.opHash} open={openErrorModal} close={handleCloseError} token={tokenDetails.title} tokenText={tokenText} error={evaluationError || confirmError || error} errType={errType} />
             <DashboardModal
                 headerText="Collateralizing an asset increases your borrowing limit. Please use caution as this can also subject your assets to being seized in liquidation."
                 CurrentStateText= "Currently Supplying"

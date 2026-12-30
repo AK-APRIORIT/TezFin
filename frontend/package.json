@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=22.24.0 <23"
   },
   "scripts": {
     "dev": "vite",
@@ -29,7 +29,7 @@
     "@vitejs/plugin-react": "5.0.4",
     "jsdom": "27.4.0",
     "typescript": "7.0.2",
-    "vite": "6.4.3",
-    "vitest": "4.1.10"
+    "vite": "6.4.6",
+    "vitest": "4.1.12"
   }
 }

@@ -16,6 +16,8 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { Button, Typography } from '@mui/material';
 
+import useSelectedMarket from '../../util/useSelectedMarket';
+
 import {
     decimalify, getExplorerLink, nFormatter, roundValue
 } from '../../util';
@@ -24,7 +26,7 @@ import AllMarketModal from '../AllMarketModal';
 import TableSkeleton from '../Skeleton';
 
 import { useStyles } from './style';
-import { getAddresses, isRecoveryMode } from '../Constants';
+import { getAddresses, isRecoveryMode, isDeploymentConfigured } from '../Constants';
 
 const BorrowMarketTokenTable = (props) => {
     const classes = useStyles();
@@ -32,15 +34,20 @@ const BorrowMarketTokenTable = (props) => {
     const { address } = useSelector((state: any) => state.addWallet.account);
     const recoveryMode = isRecoveryMode();
 
-    const [tokenDetails, setTokenDetails] = useState();
     const [openMktModal, setMktModal] = useState(false);
 
     const closeModal = () => {
         setMktModal(false);
     };
 
+    const [tokenDetails, setTokenDetails] = useSelectedMarket(tableData, closeModal);
+
     const handleClickDetails = (asset: AssetType) => {
-        const fTokenAddress = getAddresses().fTokens[asset];
+        const addresses = getAddresses();
+        if (!addresses) {
+            throw new Error('L2 market contract addresses are not configured.');
+        }
+        const fTokenAddress = addresses.fTokens[asset];
         const tzktUrl = `${getExplorerLink()}/${fTokenAddress}/operations`;
         window.open(tzktUrl, '_blank');
     };
@@ -77,6 +84,9 @@ const BorrowMarketTokenTable = (props) => {
                     </TableRow>
                 </TableHead>
                 <TableBody>
+                    {!isDeploymentConfigured() && (
+                        <TableRow><TableCell colSpan={5}>Market data is not available until L2 contracts are configured.</TableCell></TableRow>
+                    )}
                     {tableData?.map((data) => (
                         <React.Fragment key={data.title}>
                             {(address && data.walletBalance) || (!address && data.marketSize) ? (
@@ -121,19 +131,18 @@ const BorrowMarketTokenTable = (props) => {
                                         </span>{' '}
                                         <br />
                                         <span className={classes.faintFont}>
-                                            $
-                                            {data.marketSize > 0
+                                            {data.priceAvailable === false ? 'Unavailable' : <>{'$'}{data.marketSize > 0
                                                 ? nFormatter(
                                                     decimalify(
                                                         (
-                                                            (data.marketSize - data.totalBorrowed)
+                                                            data.available
                                                               * data.usdPrice
                                                         ).toString(),
                                                         decimals[data.title],
                                                         decimals[data.title]
                                                     )
                                                 )
-                                                : '0.00'}
+                                                : '0.00'}</>}
                                         </span></>}
                                     </TableCell>
                                     <TableCell align="center" className={classes.clearFont}>
@@ -148,9 +157,9 @@ const BorrowMarketTokenTable = (props) => {
                                             size="medium"
                                             className={classes.borrowButton}
                                             onClick={() => handleClickMktModal(data)}
-                                            disabled={!data.isListed || data.borrowPaused}
+                                            disabled={!data.isListed || data.borrowPaused || data.valuationAvailable === false}
                                             title={
-                                                !data.isListed || data.borrowPaused
+                                                !data.isListed || data.borrowPaused || data.valuationAvailable === false
                                                     ? 'Borrowing is temporarily disabled for this market.'
                                                     : undefined
                                             }

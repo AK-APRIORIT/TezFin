@@ -16,6 +16,8 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { Button, tooltipClasses, Typography } from '@mui/material';
 
+import useSelectedMarket from '../../util/useSelectedMarket';
+
 // eslint-disable-next-line object-curly-newline
 import { decimalify, formatTokenData, nFormatter, roundValue } from '../../util';
 
@@ -24,7 +26,7 @@ import BorrowModal from '../BorrowModal';
 
 import { useStyles } from './style';
 import LightTooltip from '../Tooltip/LightTooltip';
-import { isRecoveryMode } from '../Constants';
+import { isRecoveryMode, isDeploymentConfigured } from '../Constants';
 
 const BorrowedTokenTable = (props) => {
     const classes = useStyles();
@@ -33,7 +35,6 @@ const BorrowedTokenTable = (props) => {
     const { address } = useSelector((state: any) => state.addWallet.account);
     const { allMarkets } = useSelector((state: any) => state.market);
 
-    const [tokenDetails, setTokenDetails] = useState();
     const [openMktModal, setMktModal] = useState(false);
     const [loading, setLoading] = useState(true);
     const [openRepayTab, setRepayTab] = useState(false);
@@ -42,6 +43,8 @@ const BorrowedTokenTable = (props) => {
         setMktModal(false);
         setRepayTab(false);
     };
+
+    const [tokenDetails, setTokenDetails] = useSelectedMarket(tableData, closeModal);
 
     const handleClickMktModal = (item) => {
         setTokenDetails(item);
@@ -89,14 +92,16 @@ const BorrowedTokenTable = (props) => {
                 <TableBody>
                     {borrowedData.length === 0 && (
                         <>
-                            {loading ? (
+                            {loading && isDeploymentConfigured() ? (
                                 <TableSkeleton cell={4} />
                             ) : (
                                 <TableRow>
                                     <TableCell colSpan={4} className={classes.emptyStateText}>
-                                        {address
-                                            ? 'You are not borrowing assets at this time.'
-                                            : 'You are not connected to a wallet at this time.'}
+                                        {!isDeploymentConfigured()
+                                            ? 'Borrow data is not available until L2 contracts are configured.'
+                                            : address
+                                                ? 'You are not borrowing assets at this time.'
+                                                : 'You are not connected to a wallet at this time.'}
                                     </TableCell>
                                 </TableRow>
                             )}
@@ -139,7 +144,7 @@ const BorrowedTokenTable = (props) => {
                                                 ).replace(/\.?0+$/, '')} ${data.title}`}
                                             </Typography>
                                             <Typography className={classes.tooltipSecondaryText}>
-                                                {recoveryMode
+                                                {recoveryMode || data.priceAvailable === false
                                                     ? 'Unavailable'
                                                     : <>{'$'}{data.balanceUnderlying > 0
                                                         ? nFormatter(
@@ -176,7 +181,7 @@ const BorrowedTokenTable = (props) => {
                                     </LightTooltip>
                                     <br />
                                     <span className={classes.faintFont}>
-                                        {recoveryMode ? 'Unavailable' : <>{'$'}{nFormatter(
+                                        {recoveryMode || data.priceAvailable === false ? 'Unavailable' : <>{'$'}{nFormatter(
                                             decimalify(
                                                 (data.outstandingLoan * data.usdPrice).toString(),
                                                 decimals[data.title],

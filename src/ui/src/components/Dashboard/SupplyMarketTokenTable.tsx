@@ -16,13 +16,15 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { Button, Typography } from '@mui/material';
 
+import useSelectedMarket from '../../util/useSelectedMarket';
+
 import { decimalify, nFormatter, roundValue } from '../../util';
 
 import AllMarketModal from '../AllMarketModal';
 import TableSkeleton from '../Skeleton';
 
 import { useStyles } from './style';
-import { isRecoveryMode } from '../Constants';
+import { isRecoveryMode, isDeploymentConfigured } from '../Constants';
 
 const SupplyMarketTokenTable = (props) => {
     const classes = useStyles();
@@ -30,12 +32,13 @@ const SupplyMarketTokenTable = (props) => {
     const { address } = useSelector((state: any) => state.addWallet.account);
     const recoveryMode = isRecoveryMode();
 
-    const [tokenDetails, setTokenDetails] = useState();
     const [openMktModal, setMktModal] = useState(false);
 
     const closeModal = () => {
         setMktModal(false);
     };
+
+    const [tokenDetails, setTokenDetails] = useSelectedMarket(tableData, closeModal);
 
     const handleClickMktModal = (item) => {
         setTokenDetails(item);
@@ -66,6 +69,9 @@ const SupplyMarketTokenTable = (props) => {
                     </TableRow>
                 </TableHead>
                 <TableBody>
+                    {!isDeploymentConfigured() && (
+                        <TableRow><TableCell colSpan={4}>Market data is not available until L2 contracts are configured.</TableCell></TableRow>
+                    )}
                     {tableData?.map((data) => (
                         <React.Fragment key={data.title}>
                             {(address && data.walletBalance) || (!address && data.marketSize) ? (
@@ -108,7 +114,7 @@ const SupplyMarketTokenTable = (props) => {
                                         </span>{' '}
                                         <br />
                                         <span className={classes.faintFont}>
-                                            {recoveryMode
+                                            {recoveryMode || data.priceAvailable === false
                                                 ? 'Unavailable'
                                                 : <>{'$'}{data.walletBalance > 0
                                                     ? nFormatter(
