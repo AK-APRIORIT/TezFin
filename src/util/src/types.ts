@@ -192,6 +192,7 @@ export interface Market {
     currentPrice: bigInt.BigInteger | null;
     priceError?: string;
     supplyCap?: bigInt.BigInteger;
+    borrowCap?: bigInt.BigInteger;
     reserveFactor: number;
     collateralFactor: number;
     isListed: boolean;

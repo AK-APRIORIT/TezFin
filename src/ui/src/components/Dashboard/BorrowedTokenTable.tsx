@@ -16,6 +16,8 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { Button, tooltipClasses, Typography } from '@mui/material';
 
+import useSelectedMarket from '../../util/useSelectedMarket';
+
 // eslint-disable-next-line object-curly-newline
 import { decimalify, formatTokenData, nFormatter, roundValue } from '../../util';
 
@@ -33,7 +35,6 @@ const BorrowedTokenTable = (props) => {
     const { address } = useSelector((state: any) => state.addWallet.account);
     const { allMarkets } = useSelector((state: any) => state.market);
 
-    const [tokenDetails, setTokenDetails] = useState();
     const [openMktModal, setMktModal] = useState(false);
     const [loading, setLoading] = useState(true);
     const [openRepayTab, setRepayTab] = useState(false);
@@ -42,6 +43,8 @@ const BorrowedTokenTable = (props) => {
         setMktModal(false);
         setRepayTab(false);
     };
+
+    const [tokenDetails, setTokenDetails] = useSelectedMarket(tableData, closeModal);
 
     const handleClickMktModal = (item) => {
         setTokenDetails(item);

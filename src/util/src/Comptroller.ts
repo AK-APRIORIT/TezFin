@@ -19,6 +19,7 @@ export namespace Comptroller {
         priceTimestamp?: string;
         updateLevel: number;
         supplyCap?: bigInt.BigInteger;
+        borrowCap?: bigInt.BigInteger;
     }
 
     export type MarketMap = { [assetType: string]: Market };
@@ -59,6 +60,9 @@ export namespace Comptroller {
                         priceExp: marketEntry.priceExp === undefined ? undefined : bigInt(marketEntry.priceExp.toString()),
                         priceTimestamp: marketEntry.priceTimestamp === undefined ? undefined : String(marketEntry.priceTimestamp),
                         updateLevel: Number(marketEntry.updateLevel.toString()),
+                        borrowCap: marketEntry.borrowCap === undefined
+                            ? (isEtherlinkNetwork(protocolAddresses.network) ? bigInt.zero : undefined)
+                            : bigInt(marketEntry.borrowCap.toString()),
                         supplyCap: marketEntry.supplyCap === undefined ? undefined : bigInt(marketEntry.supplyCap.toString()),
                     };
                 } else if (isEtherlinkNetwork(protocolAddresses.network)) {

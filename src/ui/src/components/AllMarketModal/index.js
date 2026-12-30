@@ -1,6 +1,6 @@
 // eslint-disable-next-line no-use-before-define
 import React, { useEffect, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 import BigNumber from 'bignumber.js';
 
 import { marketAction } from '../../reduxContent/market/actions';
@@ -8,7 +8,7 @@ import { marketAction } from '../../reduxContent/market/actions';
 import { supplyTokenAction, borrowTokenAction } from '../../util/modalActions';
 import { confirmTransaction, verifyTransaction } from '../../util';
 import { marketsMaxAction } from '../../util/maxAction';
-import { useBorrowErrorText, useSupplyErrorText } from '../../util/modalHooks';
+import { canSubmitBorrow, useBorrowErrorText, useSupplyErrorText } from '../../util/modalHooks';
 
 import InitializeModal from '../StatusModal/InitializeModal';
 import PendingModal from '../StatusModal/PendingModal';
@@ -21,6 +21,7 @@ import { useStyles } from './style';
 const AllMarketModal = (props) => {
     const classes = useStyles();
     const dispatch = useDispatch();
+    const store = useStore();
 
     const {
         open, close, tokenDetails, tab
@@ -73,7 +74,7 @@ const AllMarketModal = (props) => {
     };
 
     const borrowToken = async () => {
-        if (!tokenDetails.isListed || tokenDetails.borrowPaused || tokenDetails.valuationAvailable === false) {
+        if (!canSubmitBorrow(store.getState(), tokenDetails, amount, publicKeyHash)) {
             return;
         }
         // eslint-disable-next-line no-shadow
@@ -172,7 +173,7 @@ const AllMarketModal = (props) => {
             <InitializeModal open={openInitializeModal} close={handleCloseInitialize} />
             <PendingModal open={openPendingModal} close={handleClosePending} token={tokenDetails.title} tokenText={tokenText} response={response} />
             <SuccessModal open={openSuccessModal} close={handleCloseSuccess} token={tokenDetails.title} tokenText={tokenText} amount={amount} />
-            <ErrorModal open={openErrorModal} close={handleCloseError} token={tokenDetails.title} tokenText={tokenText} error={evaluationError || confirmError || error} errType={errType} />
+            <ErrorModal opHash={response?.opHash} open={openErrorModal} close={handleCloseError} token={tokenDetails.title} tokenText={tokenText} error={evaluationError || confirmError || error} errType={errType} />
             <DashboardModal
                 APYText={`${tokenDetails.title} Variable APY Rate`}
                 APYTextTwo="Borrow APY"

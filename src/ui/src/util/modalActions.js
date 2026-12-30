@@ -2,7 +2,7 @@ import {
     ERC20Nac, FToken, TokenStandard, TezosLendingPlatform, isEtherlinkNetwork
 } from 'tezoslendingplatformjs';
 
-import { evaluateTransaction } from './index';
+import { assertWalletSession, captureWalletSession, evaluateTransaction } from './index';
 import { getNetworkConfig } from '../networkConfig';
 
 const server = getNetworkConfig().infra.tezosNode;
@@ -31,7 +31,9 @@ export const supplyTokenAction = async (tokenDetails, amount, close, setTokenTex
     setTokenText('supply');
     handleOpenInitialize();
     try {
+        const session = await captureWalletSession(publicKeyHash);
         const spenderAlias = await getSpenderAlias(tokenDetails.assetType, protocolAddresses);
+        await assertWalletSession(session);
         const token = protocolAddresses.underlying[tokenDetails.assetType];
         if (FToken.RequiresProtectedMint(token)) {
             const marketAddress = protocolAddresses.fTokens[tokenDetails.assetType];
@@ -44,7 +46,7 @@ export const supplyTokenAction = async (tokenDetails, amount, close, setTokenTex
             publicKeyHash,
             spenderAlias
         );
-        return evaluateTransaction(mint, publicKeyHash);
+        return evaluateTransaction(mint, publicKeyHash, session);
     } catch (error) {
         return { error };
     }
@@ -68,6 +70,7 @@ export const withdrawTokenAction = async (tokenDetails, amount, amountInUnderlyi
     handleOpenInitialize();
     const collaterals = redeemPair.underlying;
     try {
+        const session = await captureWalletSession(publicKeyHash);
         const debtFree = isEtherlinkNetwork(protocolAddresses.network)
             && await TezosLendingPlatform.IsDebtFree(publicKeyHash, protocolAddresses, server);
         const withdraw = TezosLendingPlatform.RedeemOpGroup(
@@ -77,7 +80,7 @@ export const withdrawTokenAction = async (tokenDetails, amount, amountInUnderlyi
             publicKeyHash,
             debtFree
         );
-        return evaluateTransaction(withdraw, publicKeyHash);
+        return evaluateTransaction(withdraw, publicKeyHash, session);
     } catch (error) {
         return { error };
     }
@@ -126,14 +129,16 @@ export const repayBorrowTokenAction = async (tokenDetails, amount, close, setTok
     setTokenText('repay');
     handleOpenInitialize();
     try {
+        const session = await captureWalletSession(publicKeyHash);
         const spenderAlias = await getSpenderAlias(tokenDetails.assetType, protocolAddresses);
+        await assertWalletSession(session);
         const repayBorrow = TezosLendingPlatform.RepayBorrowOpGroup(
             repayBorrowPair,
             protocolAddresses,
             publicKeyHash,
             spenderAlias
         );
-        return evaluateTransaction(repayBorrow, publicKeyHash);
+        return evaluateTransaction(repayBorrow, publicKeyHash, session);
     } catch (error) {
         return { error };
     }

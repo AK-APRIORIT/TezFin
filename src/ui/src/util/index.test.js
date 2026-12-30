@@ -17,8 +17,10 @@ const mockWallet = {
     requestPermissions: jest.fn(),
     disconnect: jest.fn(async () => { mockActive = undefined; mockEvent(); })
 };
-const mockConfirmation = jest.fn(async () => 'confirmed');
-const mockSend = jest.fn(async () => ({ confirmation: mockConfirmation }));
+const mockConfirmation = jest.fn(async () => ({ completed: true }));
+const mockResults = async () => [{ metadata: { operation_result: { status: 'applied' } } }];
+const mockSend = jest.fn(async () => ({ confirmation: mockConfirmation, operationResults: mockResults }));
+const mockToolkitCreated = jest.fn();
 const mockToolkit = {
     setWalletProvider: jest.fn(),
     estimate: { batch: jest.fn() },
@@ -30,7 +32,7 @@ jest.mock('@taquito/beacon-wallet', () => ({
     BeaconWallet: function Wallet(...args) { return mockWalletConstructor(...args); }
 }));
 jest.mock('@taquito/taquito', () => ({
-    TezosToolkit: function Toolkit() { return mockToolkit; }, OpKind: { TRANSACTION: 'transaction' }
+    TezosToolkit: function Toolkit() { mockToolkitCreated(); return mockToolkit; }, OpKind: { TRANSACTION: 'transaction' }
 }));
 const load = (environment = 'mainnet') => {
     jest.resetModules();
@@ -49,8 +51,8 @@ beforeEach(() => {
     mockWallet.disconnect.mockImplementation(async () => { mockActive = undefined; mockEvent(); });
     mockWalletConstructor.mockImplementation(() => mockWallet);
     mockToolkit.wallet.batch.mockImplementation(() => ({ send: mockSend }));
-    mockSend.mockImplementation(async () => ({ confirmation: mockConfirmation }));
-    mockConfirmation.mockResolvedValue('confirmed');
+    mockSend.mockImplementation(async () => ({ confirmation: mockConfirmation, operationResults: mockResults }));
+    mockConfirmation.mockResolvedValue({ completed: true });
     mockToolkit.estimate.batch.mockImplementation(async () => [{ gasLimit: 123, storageLimit: 456, suggestedFeeMutez: 789 }]);
     mockWallet.requestPermissions.mockResolvedValue(undefined);
     global.fetch = jest.fn(async () => ({ ok: true, json: async () => 'NetXtLrzvQDobza' }));
@@ -108,12 +110,12 @@ test('estimates limits, sends once, and waits for one confirmation', async () =>
     }]);
     const { response } = await app.confirmTransaction(opGroup);
     expect(mockSend).toHaveBeenCalledTimes(1);
-    await expect(app.verifyTransaction(response)).resolves.toEqual({ confirm: 'confirmed' });
+    await expect(app.verifyTransaction(response)).resolves.toEqual({ confirm: { completed: true } });
     expect(mockConfirmation).toHaveBeenCalledWith(1);
 });
 
-test('Etherlink requires every included batch operation and internal callback to have applied', async () => {
-    const app = load('etherlink-shadownet');
+test.each(['mainnet', 'etherlink-shadownet'])('%s requires every included operation and callback to apply', async (profile) => {
+    const app = load(profile);
     const applied = { metadata: { operation_result: { status: 'applied' } } };
     const confirmation = jest.fn(async () => ({ completed: true }));
     const receipt = jest.fn(async () => [applied, { metadata: { operation_result: { status: 'failed' } } }]);
@@ -280,4 +282,94 @@ test('disconnect during the L2 chain check prevents a late wallet prompt', async
     finish({ ok: true, json: async () => 'NetXtLrzvQDobza' });
     await expect(connecting).rejects.toThrow('disconnect');
     expect(mockWallet.requestPermissions).not.toHaveBeenCalled();
+});
+
+test('an L1 confirmation with a backtracked repayment retains the hash and never reports success', async () => {
+    const app = load();
+    const result = await app.verifyTransaction({
+        opHash: 'op-repayment',
+        confirmation: async () => ({ completed: true }),
+        operationResults: async () => [{ metadata: { operation_result: { status: 'backtracked' } } }]
+    });
+    expect(result.confirm).toBeUndefined();
+    expect(result.error.failedOperation).toBe(true);
+    expect(result.opHash).toBe('op-repayment');
+});
+
+test('a previously captured intent cannot be rebound after returning to the original wallet', async () => {
+    const app = load();
+    const intent = await app.captureWalletSession(ADDRESS_A);
+    mockActive = { ...mockActive, address: ADDRESS_B };
+    mockEvent();
+    mockActive = { ...mockActive, address: ADDRESS_A };
+    mockEvent();
+    expect((await app.evaluateTransaction(operations, ADDRESS_A, intent)).error).toBeDefined();
+    expect(mockToolkit.estimate.batch).not.toHaveBeenCalled();
+});
+
+test('an applied receipt must match the submitted transfers, allowing a leading reveal', async () => {
+    const app = load();
+    const { opGroup } = await app.evaluateTransaction(operations, ADDRESS_A);
+    const provider = mockToolkit.setWalletProvider.mock.calls.at(-1)[0];
+    const mapped = { kind: 'transaction', destination: 'contract', amount: '1000000' };
+    const metadata = { operation_result: { status: 'applied' } };
+    const transfer = { ...mapped, source: ADDRESS_A, metadata };
+    const reveal = { kind: 'reveal', source: ADDRESS_A, metadata };
+    const receipt = jest.fn().mockResolvedValue([reveal, transfer]);
+    mockSend.mockImplementationOnce(async () => {
+        await provider.sendOperations([mapped]);
+        return { confirmation: mockConfirmation, operationResults: receipt };
+    });
+    const { response } = await app.confirmTransaction(opGroup);
+    expect((await app.verifyTransaction(response)).confirm).toEqual({ completed: true });
+    for (const results of [[reveal], [{ ...transfer, amount: '1' }], [{ ...transfer, source: ADDRESS_B }]]) {
+        receipt.mockResolvedValueOnce(results);
+        expect((await app.verifyTransaction(response)).error.message).toMatch('does not match');
+    }
+});
+
+test('preparing for a different account creates a new estimator', async () => {
+    const app = load();
+    const first = await app.evaluateTransaction(operations, ADDRESS_A);
+    expect(first.opGroup).toBeDefined();
+    const initial = mockToolkitCreated.mock.calls.length;
+    mockActive = { ...mockActive, address: ADDRESS_B };
+    mockEvent();
+    const next = await app.evaluateTransaction(operations, ADDRESS_B);
+    expect(next.opGroup).toBeDefined();
+    expect(mockToolkitCreated).toHaveBeenCalledTimes(initial + 1);
+    expect(mockToolkit.estimate.batch.mock.calls[1][0][0].source).toBe(ADDRESS_B);
+});
+
+test.each(['repayBorrow', 'supply', 'withdraw'])('%s binds the session before asynchronous reads', async (name) => {
+    load('etherlink-shadownet');
+    mockActive.network = mockWalletConstructor.mock.calls[0][0].network;
+    const switchBack = jest.fn(async () => {
+        mockActive = { ...mockActive, address: ADDRESS_B };
+        mockEvent();
+        mockActive = { ...mockActive, address: ADDRESS_A };
+        mockEvent();
+        return true;
+    });
+    const protocol = { underlying: { USDT: { tokenStandard: 'erc20' } }, fTokens: { USDT: 'market' } };
+    const noop = () => {};
+    jest.doMock('tezoslendingplatformjs', () => ({
+        TokenStandard: { ERC20: 'erc20' },
+        ERC20Nac: { ResolveAlias: name === 'repayBorrow' ? switchBack : async () => 'alias' },
+        FToken: { RequiresProtectedMint: () => true, GetStorage: switchBack, ProtectedMintMinimum: () => '1' },
+        isEtherlinkNetwork: () => true,
+        TezosLendingPlatform: {
+            IsDebtFree: switchBack,
+            RedeemOpGroup: () => operations,
+            MintOpGroup: () => operations,
+            RepayBorrowOpGroup: () => operations
+        }
+    }));
+    const action = require('./modalActions')[name + 'TokenAction'];
+    const result = await action({ assetType: 'USDT' }, '123', ...(name === 'withdraw' ? [true] : []),
+        noop, noop, noop, protocol, ADDRESS_A);
+    expect(switchBack).toHaveBeenCalledTimes(1);
+    expect(result.error.message).toMatch(/account or network changed/);
+    expect(mockToolkit.estimate.batch).not.toHaveBeenCalled();
+    jest.dontMock('tezoslendingplatformjs');
 });

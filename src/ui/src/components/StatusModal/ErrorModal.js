@@ -13,7 +13,7 @@ import useStyles from './style';
 const ErrorModal = (props) => {
     const classes = useStyles();
     const {
-        token, tokenText, error, errType
+        token, tokenText, error, errType, opHash
     } = props;
 
     return (
@@ -23,7 +23,7 @@ const ErrorModal = (props) => {
             title={
                 <>
                     {(errType === 'error' && error) && (error.title || 'Transaction Failed')}
-                    {errType === 'confirmError' && 'Confirmation Unavailable'}
+                    {errType === 'confirmError' && (error?.failedOperation ? 'Transaction Failed' : 'Confirmation Unavailable')}
                     {errType === 'evaluationError' && ('Construction Failed')}
                 </>
             }
@@ -34,7 +34,8 @@ const ErrorModal = (props) => {
                     {errType === 'confirmError' && (
                         <>
                             {error?.message && <span>{error.message}<br /></span>}
-                            Check your wallet activity before retrying. The transaction may already be on chain.
+                            {!error?.failedOperation && 'Check your wallet activity before retrying. The transaction may already be on chain.'}
+                            {opHash && <span style={{ overflowWrap: 'anywhere' }}><br />Transaction hash {opHash}</span>}
                         </>
                     )}
                     {(errType === 'evaluationError') && (error?.message || 'Could not construct operation.')}

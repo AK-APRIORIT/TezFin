@@ -64,6 +64,7 @@ export const allMarketAction = (account, markets) => (dispatch) => {
                 priceAvailable: market.currentPrice !== null,
                 valuationAvailable,
                 accountHasDebt,
+                borrowCap: market.borrowCap?.toString(),
                 supplyCap: market.supplyCap?.toString(),
                 suppliedUnderlying: FToken.applyExchangeRate(market.supply.totalAmount, market.storage).toFixed(0),
                 totalBorrowed: market.borrow.totalAmount.toString(),

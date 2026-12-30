@@ -16,6 +16,8 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { Button, Typography } from '@mui/material';
 
+import useSelectedMarket from '../../util/useSelectedMarket';
+
 import {
     decimalify, getExplorerLink, nFormatter, roundValue
 } from '../../util';
@@ -32,12 +34,13 @@ const BorrowMarketTokenTable = (props) => {
     const { address } = useSelector((state: any) => state.addWallet.account);
     const recoveryMode = isRecoveryMode();
 
-    const [tokenDetails, setTokenDetails] = useState();
     const [openMktModal, setMktModal] = useState(false);
 
     const closeModal = () => {
         setMktModal(false);
     };
+
+    const [tokenDetails, setTokenDetails] = useSelectedMarket(tableData, closeModal);
 
     const handleClickDetails = (asset: AssetType) => {
         const addresses = getAddresses();

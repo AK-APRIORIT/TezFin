@@ -106,6 +106,7 @@ jobs:
         working-directory: src/ui
         run: |
           npm ci
+          node --test scripts/wallet-dispatch.test.mjs
           npm test -- --watchAll=false
           npm run build
       - name: "Build post-deployment package"

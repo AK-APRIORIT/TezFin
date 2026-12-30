@@ -64,61 +64,63 @@ export const useSupplyErrorText = (tokenValue, limit, tokenDetails) => {
  * This function is used to ensure a user enters a valid amount to borrow.
  *
  * @param tokenValue amount to be borrowed.
- * @param limit Max amount a user is able to borrow in a transaction.
+ * @param borrowLimit Current borrowing headroom in USD.
  * @param tokenDetails Underlying asset data.
  */
-export const useBorrowErrorText = (tokenValue, borrowLimit, tokenDetails) => {
-    const [text, setText] = useState('Borrow');
-    const [errorText, setErrorText] = useState('');
-    const [disabled, setDisabled] = useState(false);
-
-    const limit = tokenDetails.valuationAvailable === false ? 0 : Number(bn(borrowLimit)
-        .dividedBy(bn(tokenDetails.usdPrice))
-        .toFixed(decimals[tokenDetails.title]));
-
-    const { allMarkets } = useSelector((state) => state.market);
-
-    // Same underlying cash the table shows and CToken checks (CT_INSUFFICIENT_CASH); fToken supply minus debt mixes units.
-    const market = allMarkets.find((x) => x.assetType === tokenDetails.assetType);
-    const availableBorrowAmount = market
-        ? bn(market.available).shiftedBy(-decimals[market.title]).toNumber()
-        : 0;
-
-    useEffect(() => {
-        if (!tokenDetails.isListed || tokenDetails.borrowPaused) {
-            setText('Borrow');
-            setErrorText('Borrowing is temporarily disabled for this market.');
-            setDisabled(true);
-        } else if (tokenDetails.valuationAvailable === false) {
-            setText('Borrow');
-            setErrorText('Borrowing requires fresh prices for all configured markets.');
-            setDisabled(true);
-        } else if ((Number(tokenValue) > 0) && (Number(tokenValue) > availableBorrowAmount)) {
-            setErrorText('You cannot borrow more than the amount available on the market.');
-            setDisabled(true);
-        } else if (bn(tokenValue).gt(bn(limit))) {
-            setText('Insufficient Collateral');
-            setErrorText('You must supply assets as collateral to increase your borrow limit.');
-            setDisabled(true);
-        } else {
-            setText('Borrow');
-            setErrorText('');
-            setDisabled(false);
-        }
-        return () => {
-            setText('Borrow');
-            setErrorText('');
-            setDisabled(false);
-        };
-    }, [tokenValue,
-        limit,
-        availableBorrowAmount,
-        tokenDetails.isListed,
-        tokenDetails.borrowPaused,
-        tokenDetails.valuationAvailable]);
-
-    return { text, errorText, disabled };
+export const borrowValidation = (tokenValue, borrowLimit, tokenDetails, marketState) => {
+    const market = marketState.allMarkets.find((item) => item.assetType === tokenDetails.assetType);
+    const latest = marketState.markets?.[tokenDetails.assetType];
+    const blocked = (errorText, text = 'Borrow') => ({ text, errorText, disabled: true });
+    if (!market || !tokenDetails.isListed || tokenDetails.borrowPaused || market.isListed === false
+        || market.borrowPaused || latest?.isListed === false || latest?.borrowPaused || marketState.error) {
+        return blocked('Borrowing is temporarily disabled for this market.');
+    }
+    const price = latest?.currentPrice != null
+        ? bn(latest.currentPrice).shiftedBy(-6) : bn(market.usdPrice ?? tokenDetails.usdPrice);
+    if (market.valuationAvailable === false || market.priceAvailable === false
+        || tokenDetails.valuationAvailable === false || tokenDetails.priceAvailable === false
+        || market.usdPrice === null || !price.isFinite() || !price.gt(0)
+        || Object.values(marketState.markets || {}).some((item) => item?.currentPrice == null)) {
+        return blocked('Borrowing requires fresh prices for all configured markets.');
+    }
+    const units = bn(tokenValue).shiftedBy(decimals[tokenDetails.title]);
+    const cash = bn(latest?.available ?? market.available);
+    if (!units.isInteger() || units.isNegative() || !cash.isFinite() || units.gt(cash)) {
+        return blocked('You cannot borrow more than the amount available on the market.');
+    }
+    const cap = latest?.borrowCap ?? market.borrowCap;
+    const debt = latest?.borrow?.totalAmount ?? market.totalBorrowed;
+    if (cap != null && (debt == null || !units.plus(bn(debt)).lte(bn(cap)))) {
+        return blocked('The amount exceeds the remaining market borrow cap.');
+    }
+    if (!bn(tokenValue).times(price).lte(bn(borrowLimit))) {
+        return blocked('You must supply assets as collateral to increase your borrow limit.', 'Insufficient Collateral');
+    }
+    return { text: 'Borrow', errorText: '', disabled: false };
 };
+
+export const useBorrowErrorText = (tokenValue, borrowLimit, tokenDetails) => {
+    const marketState = useSelector((state) => state.market);
+    return borrowValidation(tokenValue, borrowLimit, tokenDetails, marketState);
+};
+
+// Redux may have advanced since the button rendered. Validate the exact base
+// units about to be sent, including changes during an already open dialog.
+export function canSubmitBorrow(state, token, amount, address) {
+    const units = bn(amount);
+    const limit = state.borrowComposition.borrowComposition.borrowLimit;
+    return Boolean(address) && state.addWallet.account.address === address && units.isInteger() && units.gt(0)
+        && Boolean(state.market.markets?.[token.assetType]) && !borrowValidation(units.shiftedBy(-decimals[token.title]), limit, token, state.market).disabled;
+}
+
+export function canSubmitRepayment(state, token, amount, address) {
+    const units = bn(amount);
+    const { borrowedMarkets } = state.market;
+    const row = borrowedMarkets?.find((item) => item.assetType === token.assetType);
+    const debt = row ? row.outstandingLoan : token.outstandingLoan;
+    return Boolean(address) && state.addWallet.account.address === address && (!borrowedMarkets || Boolean(row))
+        && units.isInteger() && units.gt(0) && units.lte(bn(debt)) && units.lte(bn(row?.walletBalance ?? token.walletBalance));
+}
 
 /**
  * This function is used to ensure a user enters a valid amount to redeem.
@@ -205,7 +207,7 @@ export const useRepayErrorText = (tokenValue, limit, tokenDetails) => {
     const [disabled, setDisabled] = useState(false);
 
     useEffect(() => {
-        if (isRecoveryMode() && bn(tokenValue).gt(bn(limit))) {
+        if (bn(tokenValue).gt(bn(limit))) {
             setErrorText('Enter an amount no greater than the outstanding loan.');
             setDisabled(true);
         } else if (bn(tokenValue).multipliedBy(bn(10).pow(bn(decimals[tokenDetails.title].toString()))).gt(bn(tokenDetails.walletBalance))) {

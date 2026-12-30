@@ -126,7 +126,7 @@ const DisableCollateralModal = (props) => {
             <InitializeModal open={openInitializeModal} close={handleCloseInitialize} />
             <PendingModal open={openPendingModal} close={handleClosePending} token={tokenDetails.title} tokenText={tokenText} response={response} />
             <SuccessModal open={openSuccessModal} close={handleCloseSuccess} token={tokenDetails.title} tokenText={tokenText} />
-            <ErrorModal open={openErrorModal} close={handleCloseError} token={tokenDetails.title} tokenText={tokenText} error={error} errType={errType} />
+            <ErrorModal opHash={response?.opHash} open={openErrorModal} close={handleCloseError} token={tokenDetails.title} tokenText={tokenText} error={evaluationError || confirmError || error} errType={errType} />
             <DashboardModal
                 headerText = "This asset will no longer be used towards your borrowing limit, and can’t be seized in liquidation."
                 CurrentStateText= "Currently Supplying"

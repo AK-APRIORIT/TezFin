@@ -5,6 +5,8 @@ import { defaultEventCallbacks } from '@ecadlabs/beacon-dapp';
 import BigNumber from 'bignumber.js';
 import bigInt from 'big-integer';
 import createWalletSession from './walletSession';
+import estimateTransfers from './estimateTransfers';
+import bindWalletDispatch from './walletDispatch';
 import {
     getNetworkConfig, getBeaconNetwork, assertConfiguredNetwork, isEtherlinkProfile
 } from '../networkConfig';
@@ -13,7 +15,6 @@ import { markWalletStorageStale, scheduleWalletReset } from './walletStorage';
 
 const config = getNetworkConfig();
 
-const Tezos = new TezosToolkit(config.infra.tezosNode);
 const beaconNetwork = getBeaconNetwork(config);
 const handoff = createWalletHandoff(navigator.userAgent, defaultEventCallbacks.OPERATION_REQUEST_SENT);
 const projectId = process.env.REACT_APP_WALLETCONNECT_PROJECT_ID?.trim();
@@ -24,26 +25,32 @@ const wallet = new BeaconWallet({
     ...(projectId && { walletConnectOptions: { projectId } })
 });
 export const subscribeToHandoff = handoff.subscribe;
-Tezos.setWalletProvider(wallet);
 const walletSession = createWalletSession(wallet.client, beaconNetwork);
 walletSession.subscribe(handoff.invalidate);
+const sendBound = bindWalletDispatch(wallet, walletSession, handoff);
 const preparedSessions = new WeakMap();
+const submittedBatches = new WeakMap();
 export const subscribeToWalletChanges = walletSession.subscribe;
 export const captureWalletSession = walletSession.capture;
 export const assertWalletSession = walletSession.assertCurrent;
 
 // Taquito awaits parameter mapping and a head RPC read inside batch.send().
 // Bind each batch to its own provider so the session is checked after those reads.
-const createBatch = (operations, session) => {
+const createBatch = (toolkit, operations, session) => {
+    const expected = { address: session.address };
     const provider = Object.create(wallet);
     provider.sendOperations = async (params) => {
         await assertConfiguredNetwork(config);
         await walletSession.assertCurrent(session);
-        return handoff.send(wallet, session.address, params);
+        expected.transfers = params.map(({ amount, destination, parameters }) => ({
+            amount, destination, entrypoint: parameters?.entrypoint ?? 'default'
+        }));
+        return sendBound(session, params);
     };
-    const toolkit = new TezosToolkit(config.infra.tezosNode);
     toolkit.setWalletProvider(provider);
-    return toolkit.wallet.batch(operations.map((operation) => ({ ...operation, source: session.address })));
+    const batch = toolkit.wallet.batch(operations.map((operation) => ({ ...operation, source: session.address })));
+    preparedSessions.set(batch, { session, expected });
+    return batch;
 };
 
 /**
@@ -111,24 +118,33 @@ export const getActiveAccount = async () => {
  *
  * @param operations List of TransferParams to estimate.
  *
+ * @param intent Original wallet snapshot for actions that already awaited an RPC.
  * @return batch operation ready to send.
  */
-export const evaluateTransaction = async (operations, expectedAddress) => {
+export const evaluateTransaction = async (operations, expectedAddress, intent) => {
     try {
-        const session = await walletSession.capture(expectedAddress);
+        const session = intent || await walletSession.capture(expectedAddress);
+        if (intent) {
+            await walletSession.assertCurrent(intent);
+        }
+        if (expectedAddress && expectedAddress !== session.address) {
+            throw new Error('The connected wallet changed during preparation.');
+        }
+        // Taquito caches the signer in its preparer. Never reuse it across intents.
+        const toolkit = new TezosToolkit(config.infra.tezosNode);
+        toolkit.setWalletProvider(wallet);
         if (operations.some((operation) => operation.source !== undefined && operation.source !== session.address)) {
             throw new Error('Operation source does not match the connected Tezos wallet account. Rebuild the transaction for the current account.');
         }
         await assertConfiguredNetwork(config);
         // On previewnet estimation is unreliable — let the wallet estimate
         if (config.infra.network === 'tezosx-previewnet') {
-            const batch = createBatch(operations.map((op) => ({ ...op, kind: OpKind.TRANSACTION })), session);
-            preparedSessions.set(batch, session);
+            const batch = createBatch(toolkit, operations.map((op) => ({ ...op, kind: OpKind.TRANSACTION })), session);
             return { opGroup: batch };
         }
         // estimate each operation to get gas/storage/fee limits
         const paramsWithKind = operations.map((op) => ({ ...op, source: session.address, kind: OpKind.TRANSACTION }));
-        const estimates = await Tezos.estimate.batch(paramsWithKind);
+        const estimates = await estimateTransfers(toolkit.estimate, paramsWithKind, session.address);
         // apply estimates to operations
         const estimatedOps = operations.map((op, i) => ({
             ...op,
@@ -137,9 +153,8 @@ export const evaluateTransaction = async (operations, expectedAddress) => {
             storageLimit: estimates[i].storageLimit,
             fee: estimates[i].suggestedFeeMutez
         }));
-        const batch = createBatch(estimatedOps, session);
+        const batch = createBatch(toolkit, estimatedOps, session);
         await walletSession.assertCurrent(session);
-        preparedSessions.set(batch, session);
         return { opGroup: batch };
     } catch (error) {
         return { error };
@@ -155,10 +170,11 @@ export const evaluateTransaction = async (operations, expectedAddress) => {
  */
 export const confirmTransaction = async (batch) => {
     try {
-        const session = preparedSessions.get(batch);
+        const { session, expected } = preparedSessions.get(batch) || {};
         preparedSessions.delete(batch);
         await walletSession.assertCurrent(session);
         const op = await batch.send();
+        if (expected.transfers) { submittedBatches.set(op, expected); }
         return { response: op };
     } catch (error) {
         return { error };
@@ -175,21 +191,40 @@ export const confirmTransaction = async (batch) => {
 export const verifyTransaction = async (op) => {
     try {
         const confirm = await op.confirmation(1);
-        if (isEtherlinkProfile(config.infra.network)) {
-            if (!confirm?.completed) { throw new Error('The operation has not been confirmed on-chain.'); }
-            const results = await op.operationResults();
-            if (!Array.isArray(results) || results.length === 0) { throw new Error('Operation receipt is unavailable.'); }
-            results.forEach((content) => {
-                const result = content.metadata?.operation_result;
-                const internal = content.metadata?.internal_operation_results || [];
-                if (result?.status !== 'applied' || internal.some((entry) => entry.result?.status !== 'applied')) {
-                    throw new Error(`Operation did not apply: ${JSON.stringify(content.metadata)}`);
-                }
-            });
+        if (!confirm?.completed) { throw new Error('The operation has not been confirmed on-chain.'); }
+        const results = await op.operationResults();
+        if (!Array.isArray(results) || !results.length) { throw new Error('Operation receipt is unavailable.'); }
+        results.forEach((content) => {
+            const metadata = content?.metadata;
+            const internal = metadata?.internal_operation_results ?? [];
+            const statuses = [metadata?.operation_result?.status, ...internal.map((entry) => entry?.result?.status)];
+            if (statuses.some((status) => ['backtracked', 'skipped', 'failed'].includes(status))) {
+                const error = new Error('Operation did not apply. Check the transaction in the explorer.');
+                error.failedOperation = true;
+                throw error;
+            }
+            if (statuses.some((status) => status !== 'applied')) {
+                throw new Error('Operation receipt is incomplete.');
+            }
+        });
+        const expected = submittedBatches.get(op);
+        if (expected) {
+            // Wallet fees and counters may change. The reviewed transfers may not.
+            const transfers = results[0].kind === 'reveal' ? results.slice(1) : results;
+            if (results.some((item) => item.source !== expected.address)
+                || transfers.length !== expected.transfers.length
+                || transfers.some((item, i) => {
+                    const original = expected.transfers[i];
+                    return item.kind !== 'transaction' || item.destination !== original.destination
+                        || String(item.amount) !== String(original.amount)
+                        || (item.parameters?.entrypoint ?? 'default') !== original.entrypoint;
+                })) {
+                throw new Error('The receipt does not match the submitted transactions.');
+            }
         }
         return { confirm };
     } catch (error) {
-        return { error };
+        return { error, opHash: op?.opHash };
     }
 };
 

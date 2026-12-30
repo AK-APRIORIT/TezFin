@@ -111,3 +111,16 @@ test('closing a session discards a slow account read and ignores late wallet eve
     await expect(session.capture()).rejects.toThrow();
     expect(client.getActiveAccount).toHaveBeenCalledTimes(1);
 });
+
+test.each(['etherlink-mainnet', 'etherlink-shadownet', 'previewnet'])(
+    'refuses a WalletConnect account on %s even if the stored RPC matches',
+    async (name) => {
+        const network = { type: 'custom', name, rpcUrl: 'https://chain.example' };
+        session = createWalletSession(client, network);
+        active = { ...account(), network, origin: { type: 'walletconnect', id: 'peer' } };
+        await expect(session.getAddress()).rejects.toThrow('WalletConnect');
+        await expect(session.capture()).rejects.toThrow('WalletConnect');
+        active.origin.type = 'extension';
+        await expect(session.capture()).resolves.toHaveProperty('address', ADDRESS_A);
+    }
+);

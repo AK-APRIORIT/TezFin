@@ -87,6 +87,7 @@ export namespace TezosLendingPlatform {
             mintPaused: comptroller.markets[underlying.assetType].mintPaused,
             borrowPaused: comptroller.markets[underlying.assetType].borrowPaused,
             redeemPaused: comptroller.markets[underlying.assetType].redeemPaused,
+            borrowCap: comptroller.markets[underlying.assetType].borrowCap,
             supplyCap: comptroller.markets[underlying.assetType].supplyCap,
             exchangeRate: FToken.getExchangeRate(fToken),
             storage: fToken,

@@ -31,6 +31,10 @@ const createWalletSession = (client, network) => {
             || validateKeyHash(account.address) !== ValidationResult.VALID)) {
             throw new Error('Connect a Tezos wallet with a valid implicit tz address. An EVM address or contract alias is not a TezFin user account.');
         }
+        // WalletConnect maps every custom Michelson chain to tezos:custom.
+        if (network.type === 'custom' && account?.origin?.type === 'walletconnect') {
+            throw new Error('WalletConnect cannot distinguish this network. Change wallets and use a Beacon connection that identifies the custom network.');
+        }
         return account;
     };
     const changed = () => new Error('Wallet account or network changed. Reconnect and review the transaction again.');
@@ -43,6 +47,9 @@ const createWalletSession = (client, network) => {
         }
         return {
             generation: version,
+            senderId: account.senderId,
+            origin: { ...account.origin },
+            network: { ...account.network },
             address: account.address,
             identity: JSON.stringify([
                 account.accountIdentifier,
@@ -67,12 +74,18 @@ const createWalletSession = (client, network) => {
             const account = await read();
             return account && matchesNetwork(account) ? account.address : undefined;
         },
+        assertGeneration(snapshot) {
+            if (closed || snapshot.generation !== generation) {
+                throw changed();
+            }
+        },
         assertCurrent: async (snapshot) => {
             if (!snapshot) {
                 throw changed();
             }
             const current = await capture(snapshot.address);
-            if (current.generation !== snapshot.generation || current.identity !== snapshot.identity) {
+            if (closed || generation !== snapshot.generation || current.generation !== generation
+                || current.identity !== snapshot.identity) {
                 throw changed();
             }
         },

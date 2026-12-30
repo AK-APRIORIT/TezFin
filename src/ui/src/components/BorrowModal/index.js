@@ -2,14 +2,16 @@
 import React, { useEffect, useState } from 'react';
 import BigNumber from 'bignumber.js';
 
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 
 import { marketAction } from '../../reduxContent/market/actions';
 
 import { confirmTransaction, verifyTransaction } from '../../util';
 import { borrowingMaxAction } from '../../util/maxAction';
 import { borrowTokenAction, repayBorrowTokenAction } from '../../util/modalActions';
-import { useBorrowErrorText, useRepayErrorText } from '../../util/modalHooks';
+import {
+    canSubmitBorrow, canSubmitRepayment, useBorrowErrorText, useRepayErrorText
+} from '../../util/modalHooks';
 
 import InitializeModal from '../StatusModal/InitializeModal';
 import PendingModal from '../StatusModal/PendingModal';
@@ -21,6 +23,7 @@ import { useStyles } from './style';
 const BorrowModal = (props) => {
     const classes = useStyles();
     const dispatch = useDispatch();
+    const store = useStore();
     const {
         open, close, tokenDetails, tab
     } = props;
@@ -62,7 +65,7 @@ const BorrowModal = (props) => {
     const handleCloseError = () => setErrorModal(false);
 
     const borrowToken = async () => {
-        if (!tokenDetails.isListed || tokenDetails.borrowPaused || tokenDetails.valuationAvailable === false) {
+        if (!canSubmitBorrow(store.getState(), tokenDetails, amount, publicKeyHash)) {
             return;
         }
         // eslint-disable-next-line no-shadow
@@ -80,6 +83,9 @@ const BorrowModal = (props) => {
     };
 
     const repayBorrowToken = async () => {
+        if (!canSubmitRepayment(store.getState(), tokenDetails, amount, publicKeyHash)) {
+            return;
+        }
         // eslint-disable-next-line no-shadow
         const { opGroup, error } = await repayBorrowTokenAction(
             tokenDetails,
@@ -204,6 +210,7 @@ const BorrowModal = (props) => {
                 amount={amount}
             />
             <ErrorModal
+                opHash={response?.opHash}
                 open={openErrorModal}
                 close={handleCloseError}
                 token={tokenDetails.title}
