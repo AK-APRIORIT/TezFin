@@ -18,10 +18,35 @@ const config = getNetworkConfig();
 const beaconNetwork = getBeaconNetwork(config);
 const handoff = createWalletHandoff(navigator.userAgent, defaultEventCallbacks.OPERATION_REQUEST_SENT);
 const projectId = process.env.REACT_APP_WALLETCONNECT_PROJECT_ID?.trim();
+// Beacon only starts a WalletConnect proposal when the picker awaits the
+// lazy pairing code. Replace that code before it can resolve to tezos:custom.
+// Keep the extension and direct Beacon pairing codes intact.
+const customPairing = beaconNetwork.type === 'custom' ? {
+    eventHandlers: {
+        ...handoff.options.eventHandlers,
+        PAIR_INIT: {
+            handler: (event) => defaultEventCallbacks.PAIR_INIT({
+                ...event,
+                walletConnectPeerInfo: Promise.resolve({ ok: false, reason: 'initialization-unavailable' })
+            })
+        }
+    },
+    translations: {
+        ui: {
+            walletConnectErrors: {
+                'initialization-unavailable': {
+                    heading: 'Use a Direct Beacon Connection',
+                    body: 'WalletConnect cannot identify this network. Choose a Beacon wallet that supports its custom RPC.'
+                }
+            }
+        }
+    }
+} : {};
 const wallet = new BeaconWallet({
     name: config.dappName,
     network: beaconNetwork,
     ...handoff.options,
+    ...customPairing,
     ...(projectId && { walletConnectOptions: { projectId } })
 });
 export const subscribeToHandoff = handoff.subscribe;
@@ -67,6 +92,10 @@ let disconnecting;
 export const getWallet = async () => {
     if (isEtherlinkProfile(config.infra.network) && !walletSession.isClosed()) {
         await assertConfiguredNetwork(config);
+    }
+    // A restored WalletConnect account could bypass the pairing picker.
+    if (beaconNetwork.type === 'custom' && !walletSession.isClosed()) {
+        await walletSession.getAddress();
     }
     // A disconnect can retire the client while the chain ID is being checked.
     if (walletSession.isClosed()) {

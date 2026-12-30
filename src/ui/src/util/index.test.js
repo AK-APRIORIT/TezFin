@@ -27,7 +27,7 @@ const mockToolkit = {
     wallet: { batch: jest.fn(() => ({ send: mockSend })) }
 };
 const mockWalletConstructor = jest.fn(() => mockWallet);
-jest.mock('@ecadlabs/beacon-dapp', () => ({ defaultEventCallbacks: { OPERATION_REQUEST_SENT: jest.fn() } }));
+jest.mock('@ecadlabs/beacon-dapp', () => ({ defaultEventCallbacks: { OPERATION_REQUEST_SENT: jest.fn(), PAIR_INIT: jest.fn() } }));
 jest.mock('@taquito/beacon-wallet', () => ({
     BeaconWallet: function Wallet(...args) { return mockWalletConstructor(...args); }
 }));
@@ -86,8 +86,38 @@ test.each(['mainnet', 'shadownet'])('%s permissions omit a custom RPC for mobile
     const app = load(type);
     mockActive.network = { type };
     expect(mockWalletConstructor.mock.calls[0][0].network).toEqual({ type });
+    expect(mockWalletConstructor.mock.calls[0][0].eventHandlers?.PAIR_INIT).toBeUndefined();
     await expect(app.getWallet()).resolves.toEqual({ address: ADDRESS_A });
     expect(mockWallet.requestPermissions).toHaveBeenCalledWith();
+});
+
+test.each(['etherlink-mainnet', 'etherlink-shadownet', 'tezosx-previewnet'])(
+    '%s refuses the WalletConnect proposal before pairing and preserves the Beacon options',
+    async (profile) => {
+        jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+        load(profile);
+        const { defaultEventCallbacks } = require('@ecadlabs/beacon-dapp');
+        const { eventHandlers, translations } = mockWalletConstructor.mock.calls[0][0];
+        const propose = jest.fn((resolve) => resolve({ ok: true, uri: 'wc:ambiguous' }));
+        const beacon = { p2pPeerInfo: Promise.resolve('direct'), postmessagePeerInfo: Promise.resolve('extension') };
+        await eventHandlers.PAIR_INIT.handler({ ...beacon, walletConnectPeerInfo: { then: propose } });
+        const picker = defaultEventCallbacks.PAIR_INIT.mock.calls[0][0];
+        const result = await picker.walletConnectPeerInfo;
+        expect(result.ok).toBe(false);
+        expect(translations.ui.walletConnectErrors[result.reason].body).toMatch(/Beacon/);
+        expect(propose).not.toHaveBeenCalled();
+        expect(picker.p2pPeerInfo).toBe(beacon.p2pPeerInfo);
+        expect(picker.postmessagePeerInfo).toBe(beacon.postmessagePeerInfo);
+        expect(eventHandlers.OPERATION_REQUEST_SENT.handler).toEqual(expect.any(Function));
+    }
+);
+
+test('a restored custom WalletConnect session is refused before requesting permissions', async () => {
+    const app = load('etherlink-shadownet');
+    mockActive.network = mockWalletConstructor.mock.calls[0][0].network;
+    mockActive.origin = { type: 'walletconnect' };
+    await expect(app.getWallet()).rejects.toThrow(/WalletConnect cannot distinguish/);
+    expect(mockWallet.requestPermissions).not.toHaveBeenCalled();
 });
 
 test('Previewnet uses its named custom network and preserves the estimation bypass', async () => {
